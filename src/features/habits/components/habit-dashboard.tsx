@@ -1,6 +1,6 @@
-﻿ "use client";
+"use client";
 
-i2mport { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownToLine, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Flame, Flower2, LayoutGrid, ListChecks, LogOut, Menu, Moon, Plus, Search, Sparkles, Sun, Target, WalletCards, X } from "lucide-react";
 import { archiveHabit, createHabit, deleteHabit, saveHabitLogs, unarchiveHabit, updateHabit } from "@/features/habits/actions";
 import type { HabitInput, HabitView } from "@/features/habits/types";
