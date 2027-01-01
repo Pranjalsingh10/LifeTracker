@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Archive, Flame, MoreHorizontal, Pencil, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Flame, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import type { HabitView } from "@/features/habits/types";
 
-export function HabitActionMenu({ onEdit, onArchive }: { onEdit: () => void; onArchive: () => void }) {
+export function HabitActionMenu({ onEdit, onArchive, onUnarchive, onDelete }: { onEdit?: () => void; onArchive?: () => void; onUnarchive?: () => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState({ top: 0, left: 0 });
@@ -13,44 +13,61 @@ export function HabitActionMenu({ onEdit, onArchive }: { onEdit: () => void; onA
     if (open) { setOpen(false); return; }
     const rect = trigger.current?.getBoundingClientRect();
     if (rect) {
-      const left = Math.max(8, Math.min(rect.right - 168, window.innerWidth - 176));
-      const top = rect.bottom + 6 + 92 > window.innerHeight ? Math.max(8, rect.top - 98) : rect.bottom + 6;
+      const menuHeight = (onEdit ? 42 : 0) + (onArchive ? 42 : 0) + (onUnarchive ? 42 : 0) + 48;
+      const left = Math.max(8, Math.min(rect.right - 200, window.innerWidth - 200));
+      const top = rect.bottom + 6 + menuHeight > window.innerHeight ? Math.max(8, rect.top - menuHeight - 6) : rect.bottom + 6;
       setPosition({ top, left });
     }
     setOpen(true);
   };
-  return <><button ref={trigger} aria-label="Habit options" aria-expanded={open} onClick={toggle} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#92958d] hover:bg-white/[.07] hover:text-white"><MoreHorizontal size={17}/></button>{open && createPortal(<><button aria-label="Close habit options" className="fixed inset-0 z-[80] cursor-default" onClick={() => setOpen(false)}/><div role="menu" style={{ top: position.top, left: position.left }} className="fixed z-[81] w-40 rounded-xl border border-white/[.1] bg-[#292c30] p-1.5 shadow-xl shadow-black/40"><button role="menuitem" onClick={() => { setOpen(false); onEdit(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9e8e2] hover:bg-white/[.07]"><Pencil size={14}/> Edit habit</button><button role="menuitem" onClick={() => { setOpen(false); onArchive(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#ffb0a6] hover:bg-[#502e2c]"><Archive size={14}/> Archive habit</button></div></>, document.body)}</>;
+  return <><button ref={trigger} aria-label="Habit options" aria-expanded={open} onClick={toggle} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#92958d] hover:bg-white/[.07] hover:text-white"><MoreHorizontal size={17}/></button>{open && createPortal(<><button aria-label="Close habit options" className="fixed inset-0 z-[80] cursor-default" onClick={() => setOpen(false)}/><div role="menu" style={{ top: position.top, left: position.left }} className="fixed z-[81] w-48 rounded-xl border border-white/[.1] bg-[#292c30] p-1.5 shadow-xl shadow-black/40">{onEdit && <button role="menuitem" onClick={() => { setOpen(false); onEdit(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9e8e2] hover:bg-white/[.07]"><Pencil size={14}/> Edit habit</button>}{onArchive && <button role="menuitem" onClick={() => { setOpen(false); onArchive(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#ffb0a6] hover:bg-[#502e2c]"><Archive size={14}/> Archive habit</button>}{onUnarchive && <button role="menuitem" onClick={() => { setOpen(false); onUnarchive(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#c4f67a] hover:bg-white/[.07]"><ArchiveRestore size={14}/> Unarchive habit</button>}<div className="my-1 border-t border-white/[.08]"/><button role="menuitem" onClick={() => { setOpen(false); onDelete(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#ff8c89] hover:bg-[#502e2c]"><Trash2 size={14}/> Delete permanently</button></div></>, document.body)}</>;
 }
 
-export function HabitsTable({ habits, todayKey, accountCreatedDate, onAdd, onEdit, onArchive, onToggle }: {
+export function HabitsTable({ habits, todayKey, accountCreatedDate, onAdd, onEdit, onArchive, onDelete, onToggle, archivedCount, showArchived, onToggleArchived }: {
   habits: HabitView[];
   todayKey: string;
   accountCreatedDate: string;
   onAdd: () => void;
   onEdit: (habit: HabitView) => void;
   onArchive: (habit: HabitView) => void;
+  onDelete: (habit: HabitView) => void;
   onToggle: (habitId: string, date: string) => void;
+  archivedCount: number;
+  showArchived: boolean;
+  onToggleArchived: () => void;
 }) {
   const dates: { key: string; label: string; day: number }[] = [];
   for (const date = new Date(`${accountCreatedDate}T12:00:00`); date <= new Date(`${todayKey}T12:00:00`); date.setDate(date.getDate() + 1)) {
     dates.push({ key: dateKey(date), label: date.toLocaleDateString("en", { month: "short", day: "numeric" }), day: date.getDate() });
   }
   return <section className="space-y-4">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.15em] text-[#f4a16d]">Your progress</p><h2 className="mt-2 text-2xl font-semibold tracking-[-.04em]">Habit tracker</h2></div><button onClick={onAdd} className="flex items-center gap-2 rounded-xl bg-[#f28b55] px-4 py-2.5 text-xs font-semibold text-[#211915] hover:bg-[#ffa36d]"><Plus size={15}/> Add habit</button></header>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.15em] text-[#f4a16d]">Your progress</p><h2 className="mt-2 text-2xl font-semibold tracking-[-.04em]">Habit tracker</h2></div><div className="flex flex-wrap items-center gap-2"><button type="button" aria-expanded={showArchived} onClick={onToggleArchived} className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium transition ${showArchived ? "border-[#6f8647] bg-[#293225] text-[#c4f67a]" : "border-white/[.09] bg-[#202326] text-[#c3c5bd] hover:bg-white/[.05]"}`}><Archive size={15}/> Archived habits <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-[10px]">{archivedCount}</span></button><button onClick={onAdd} className="flex items-center gap-2 rounded-xl bg-[#f28b55] px-4 py-2.5 text-xs font-semibold text-[#211915] hover:bg-[#ffa36d]"><Plus size={15}/> Add habit</button></div></header>
     {habits.length === 0 ? <div className="rounded-2xl border border-dashed border-white/[.14] bg-[#202326] p-12 text-center text-sm text-[#969990]">Add a habit to begin tracking your streaks.</div> : <div className="overflow-auto rounded-xl border border-white/[.08] bg-[#1d2023] shadow-xl shadow-black/15"><div className="min-w-max">
       <div className="sticky top-0 z-10 flex border-b border-white/[.08] bg-[#1d2023]"><div className="sticky left-0 z-20 flex h-[68px] w-[164px] shrink-0 items-end bg-[#1d2023] px-4 pb-3 text-[9px] font-semibold uppercase tracking-[.14em] text-[#70746f]">Habit</div>{dates.map(date => <div key={date.key} className="flex h-[68px] w-[30px] shrink-0 items-end justify-center pb-2"><span title={date.label} className={`whitespace-nowrap text-[9px] font-medium text-[#828680] ${date.key === todayKey ? "text-[#a78bfa]" : ""}`} style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}>{date.label}</span></div>)}</div>
-      {habits.map(habit => <div key={habit.id} className="group flex border-b border-white/[.055] last:border-0 hover:bg-white/[.015]"><div className="sticky left-0 z-[1] flex h-[38px] w-[164px] shrink-0 items-center gap-2 bg-[#1d2023] px-3 group-hover:bg-[#202326]"><span className="cursor-grab text-[11px] leading-none text-[#656a66]">⠿</span><span className="text-[14px]">{habit.emoji}</span><span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-[#e7e6e0]" title={habit.name}>{habit.name}</span><span className="text-[11px] font-bold tabular-nums" style={{ color: habit.color }} title={`${streakFor(habit.done, todayKey)} day current streak`}>{streakFor(habit.done, todayKey)}</span><HabitActionMenu onEdit={() => onEdit(habit)} onArchive={() => onArchive(habit)}/></div>{dates.map(date => { const checked = habit.done.has(date.key); const today = date.key === todayKey; return <div key={date.key} className="flex h-[38px] w-[30px] shrink-0 items-center justify-center"><button onClick={() => onToggle(habit.id, date.key)} aria-label={`${checked ? "Unmark" : "Mark"} ${habit.name} on ${date.label}`} aria-pressed={checked} className={`h-[27px] w-[27px] rounded-[6px] border transition-all ${checked ? "scale-[.96] border-transparent" : "border-[#3a3d40] bg-[#25272a] hover:border-[#6e7476] hover:bg-[#2b2e32]"} ${today && !checked ? "border-[#718cff]" : ""}`} style={checked ? { backgroundColor: habit.color || "#8b5cf6", boxShadow: `0 0 9px ${habit.color || "#8b5cf6"}66` } : undefined}/></div>; })}</div>)}
+      {habits.map(habit => <div key={habit.id} className="group flex border-b border-white/[.055] last:border-0 hover:bg-white/[.015]"><div className="sticky left-0 z-[1] flex h-[38px] w-[164px] shrink-0 items-center gap-2 bg-[#1d2023] px-3 group-hover:bg-[#202326]"><span className="cursor-grab text-[11px] leading-none text-[#656a66]">⠿</span><span className="text-[14px]">{habit.emoji}</span><span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-[#e7e6e0]" title={habit.name}>{habit.name}</span><span className="text-[11px] font-bold tabular-nums" style={{ color: habit.color }} title={`${streakFor(habit.done, todayKey)} day current streak`}>{streakFor(habit.done, todayKey)}</span><HabitActionMenu onEdit={() => onEdit(habit)} onArchive={() => onArchive(habit)} onDelete={() => onDelete(habit)}/></div>{dates.map(date => { const checked = habit.done.has(date.key); const today = date.key === todayKey; return <div key={date.key} className="flex h-[38px] w-[30px] shrink-0 items-center justify-center"><button onClick={() => onToggle(habit.id, date.key)} aria-label={`${checked ? "Unmark" : "Mark"} ${habit.name} on ${date.label}`} aria-pressed={checked} className={`h-[27px] w-[27px] rounded-[6px] border transition-all ${checked ? "scale-[.96] border-transparent" : "border-[#3a3d40] bg-[#25272a] hover:border-[#6e7476] hover:bg-[#2b2e32]"} ${today && !checked ? "border-[#718cff]" : ""}`} style={checked ? { backgroundColor: habit.color || "#8b5cf6", boxShadow: `0 0 9px ${habit.color || "#8b5cf6"}66` } : undefined}/></div>; })}</div>)}
     </div></div>}
     <p className="text-[10px] text-[#777b75]">{new Date(`${accountCreatedDate}T12:00:00`).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })} – {new Date(`${todayKey}T12:00:00`).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" })} · Click a square to update a completion.</p>
   </section>;
 }
 
-export function HabitCalendar({ habits, todayKey, accountCreatedDate, onEdit, onArchive, onToggle }: {
+export function ArchivedHabitsPanel({ habits, onUnarchive, onDelete }: {
+  habits: HabitView[];
+  onUnarchive: (habit: HabitView) => void;
+  onDelete: (habit: HabitView) => void;
+}) {
+  return <section className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#202326]">
+    <div className="border-b border-white/[.07] px-5 py-4"><h3 className="text-sm font-semibold">Archived habits</h3><p className="mt-1 text-[11px] text-[#92958d]">Archived habits keep their completion history. Restore one to continue tracking it.</p></div>
+    {habits.length ? <div className="divide-y divide-white/[.06]">{habits.map(habit => <div key={habit.id} className="flex items-center gap-3 px-5 py-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[.06] text-lg">{habit.emoji}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{habit.name}</p><p className="mt-1 text-[10px] text-[#92958d]">{habit.category} · {habit.target} days per week · {habit.done.size} check-ins</p></div><button type="button" onClick={() => onUnarchive(habit)} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#c4f67a] px-3 py-2 text-[10px] font-semibold text-[#20231a] hover:bg-[#d1ff8c]"><ArchiveRestore size={13}/> Unarchive</button><button type="button" aria-label={`Delete ${habit.name} permanently`} title="Delete permanently" onClick={() => onDelete(habit)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#ff8c89] hover:bg-[#502e2c]"><Trash2 size={14}/></button></div>)}</div> : <p className="px-5 py-8 text-center text-xs text-[#92958d]">No archived habits yet.</p>}
+  </section>;
+}
+
+export function HabitCalendar({ habits, todayKey, accountCreatedDate, onEdit, onArchive, onDelete, onToggle }: {
   habits: HabitView[];
   todayKey: string;
   accountCreatedDate: string;
   onEdit: (habit: HabitView) => void;
   onArchive: (habit: HabitView) => void;
+  onDelete: (habit: HabitView) => void;
   onToggle: (habitId: string, date: string) => void;
 }) {
   const firstDate = new Date(`${accountCreatedDate}T12:00:00`);
@@ -74,7 +91,7 @@ export function HabitCalendar({ habits, todayKey, accountCreatedDate, onEdit, on
       const goal = Math.max(1, Math.round(habit.target * elapsed / 7));
       const percent = Math.min(100, Math.round(habit.done.size / goal * 100));
       return <article key={habit.id} className="overflow-hidden rounded-xl border border-white/[.09] bg-[#1e2023] px-4 py-4 sm:px-5">
-        <div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-full border border-white/[.1] bg-[#191b1e] text-lg">{habit.emoji}</span><div className="min-w-0 flex-1"><h3 className="truncate text-[13px] font-semibold">{habit.name}</h3><div className="mt-1 flex flex-wrap items-center gap-1.5"><span className={`rounded-full px-2 py-0.5 text-[9px] ${current ? "bg-[#20372a] text-[#67d889]" : "bg-[#302622] text-[#ef786d]"}`}>{current ? `${current} day streak` : "No streak"}</span><span className="rounded-full bg-white/[.06] px-2 py-0.5 text-[9px] text-[#a7a8a0]">Best: {best}</span><span className="rounded-full bg-white/[.06] px-2 py-0.5 text-[9px] text-[#a7a8a0]">{percent}%</span></div></div><HabitActionMenu onEdit={() => onEdit(habit)} onArchive={() => onArchive(habit)}/></div>
+        <div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-full border border-white/[.1] bg-[#191b1e] text-lg">{habit.emoji}</span><div className="min-w-0 flex-1"><h3 className="truncate text-[13px] font-semibold">{habit.name}</h3><div className="mt-1 flex flex-wrap items-center gap-1.5"><span className={`rounded-full px-2 py-0.5 text-[9px] ${current ? "bg-[#20372a] text-[#67d889]" : "bg-[#302622] text-[#ef786d]"}`}>{current ? `${current} day streak` : "No streak"}</span><span className="rounded-full bg-white/[.06] px-2 py-0.5 text-[9px] text-[#a7a8a0]">Best: {best}</span><span className="rounded-full bg-white/[.06] px-2 py-0.5 text-[9px] text-[#a7a8a0]">{percent}%</span></div></div><HabitActionMenu onEdit={() => onEdit(habit)} onArchive={() => onArchive(habit)} onDelete={() => onDelete(habit)}/></div>
         <div className="mt-5 overflow-x-auto pb-1"><div className="min-w-max"><div className="mb-1 ml-[34px] flex gap-[3px]">{weeks.map((week, index) => <div key={index} className="h-4 w-[13px] overflow-visible text-[9px] leading-none text-[#81847e]">{week.month}</div>)}</div><div className="flex"><div className="mr-2 flex w-[26px] shrink-0 flex-col gap-[3px] pt-0.5 text-[8px] leading-[13px] text-[#797c76]">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(day => <span key={day}>{day}</span>)}</div><div className="flex gap-[3px]">{weeks.map((week, weekIndex) => <div key={weekIndex} className="flex w-[13px] shrink-0 flex-col gap-[3px]">{week.days.map(date => {
           const key = dateKey(date); const valid = key >= accountCreatedDate && key <= todayKey; const checked = habit.done.has(key); const today = key === todayKey;
           return valid ? <button key={key} title={`${date.toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}${checked ? " · Completed" : " · Not completed"}`} aria-label={`${habit.name}, ${key}, ${checked ? "completed" : "not completed"}`} aria-pressed={checked} onClick={() => onToggle(habit.id, key)} className={`h-[13px] w-[13px] rounded-[3px] border ${checked ? "border-transparent" : "border-[#383b3f] bg-[#282a2d] hover:border-[#777b7e]"} ${today ? "outline outline-1 outline-[#718cff] outline-offset-1" : ""}`} style={checked ? { backgroundColor: habit.color || "#8b5cf6" } : undefined}/> : <span key={key} className="h-[13px] w-[13px] rounded-[3px] bg-transparent"/>;

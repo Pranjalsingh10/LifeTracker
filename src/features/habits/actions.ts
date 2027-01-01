@@ -68,3 +68,27 @@ export async function archiveHabit(habitId: string) {
   if (error) return { ok: false as const, error: error.message };
   return { ok: true as const };
 }
+
+export async function unarchiveHabit(habitId: string) {
+  if (!uuidPattern.test(habitId)) return { ok: false as const, error: "Invalid habit." };
+  const supabase = await createSupabaseServerClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return { ok: false as const, error: "Sign in to restore habits." };
+  const { data, error } = await supabase.from("habits").update({ archived_at: null, updated_at: new Date().toISOString() })
+    .eq("id", habitId).eq("user_id", user.id).not("archived_at", "is", null).select("id").maybeSingle();
+  if (error) return { ok: false as const, error: error.message };
+  if (!data) return { ok: false as const, error: "Archived habit not found." };
+  return { ok: true as const };
+}
+
+export async function deleteHabit(habitId: string) {
+  if (!uuidPattern.test(habitId)) return { ok: false as const, error: "Invalid habit." };
+  const supabase = await createSupabaseServerClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return { ok: false as const, error: "Sign in to delete habits." };
+  const { data, error } = await supabase.from("habits").delete()
+    .eq("id", habitId).eq("user_id", user.id).select("id").maybeSingle();
+  if (error) return { ok: false as const, error: error.message };
+  if (!data) return { ok: false as const, error: "Habit not found." };
+  return { ok: true as const };
+}

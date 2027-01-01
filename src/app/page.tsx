@@ -22,9 +22,8 @@ export default async function Home() {
 
   const { data: habits, error: habitsError } = await supabase
     .from("habits")
-    .select("id,name,emoji,color,category,target_days,notes,created_at")
+    .select("id,name,emoji,color,category,target_days,notes,created_at,archived_at")
     .eq("user_id", user.id)
-    .is("archived_at", null)
     .order("position", { ascending: true })
     .order("created_at", { ascending: true });
   if (habitsError) {
@@ -63,11 +62,13 @@ export default async function Home() {
     }
   }
 
-  const initialHabits = (habits ?? []).map(h => ({
+  const toHabitRecord = (h: NonNullable<typeof habits>[number]) => ({
     ...h,
     created_at: toDateKey(dateInKolkata(new Date(h.created_at))),
     completed_dates: completedByHabit.get(h.id) ?? [],
-  }));
+  });
+  const initialHabits = (habits ?? []).filter(h => !h.archived_at).map(toHabitRecord);
+  const initialArchivedHabits = (habits ?? []).filter(h => h.archived_at).map(toHabitRecord);
   const monthStart = `${todayKey.slice(0, 7)}-01`;
   const nextMonth = new Date(`${monthStart}T12:00:00`);
   nextMonth.setMonth(nextMonth.getMonth() + 1);
@@ -90,7 +91,7 @@ export default async function Home() {
   const expenseTypes = (expenseTypesResult.data ?? []) as ExpenseTypeRecord[];
   const monthlyBudgetMinor = Number(budgetResult.data?.amount_minor ?? 0);
   const displayName = String(user.user_metadata?.display_name || user.email?.split("@")[0] || "Friend");
-  return <HabitDashboard initialHabits={initialHabits} todayKey={todayKey} accountCreatedDate={accountCreatedDate} displayName={displayName} initialEntries={journalEntries} initialGoals={goals} initialExpenses={expenses} initialExpenseTypes={expenseTypes} initialBudgetMinor={monthlyBudgetMinor} monthStart={monthStart} journalGoalsReady={journalGoalsReady} financeTablesReady={financeTablesReady} />;
+  return <HabitDashboard initialHabits={initialHabits} initialArchivedHabits={initialArchivedHabits} todayKey={todayKey} accountCreatedDate={accountCreatedDate} displayName={displayName} initialEntries={journalEntries} initialGoals={goals} initialExpenses={expenses} initialExpenseTypes={expenseTypes} initialBudgetMinor={monthlyBudgetMinor} monthStart={monthStart} journalGoalsReady={journalGoalsReady} financeTablesReady={financeTablesReady} />;
 }
 
 function DatabaseSetupNotice() {
