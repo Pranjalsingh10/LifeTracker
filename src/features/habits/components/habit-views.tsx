@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, Flame, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import type { HabitView } from "@/features/habits/types";
@@ -101,31 +101,86 @@ export function HabitCalendar({ habits, todayKey, accountCreatedDate, onEdit, on
   </section>;
 }
 
-export function HabitInsights({ habits, todayKey }: { habits: HabitView[]; todayKey: string }) {
-  const [period, setPeriod] = useState<"week" | "month">("week");
-  const end = new Date(`${todayKey}T12:00:00`);
-  const start = period === "week" ? new Date(end) : new Date(end.getFullYear(), end.getMonth(), 1, 12);
-  if (period === "week") start.setDate(start.getDate() - 6);
-  const dates: { key: string; label: string; short: string }[] = [];
-  for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
-    dates.push({ key: dateKey(date), label: date.toLocaleDateString("en", { month: "short", day: "numeric" }), short: period === "week" ? date.toLocaleDateString("en", { weekday: "short" }) : String(date.getDate()) });
+type InsightPeriod = "week" | "month" | "year";
+type InsightRange = { start: string; end: string; label: string };
+
+function insightRanges(period: InsightPeriod, accountCreatedDate: string, todayKey: string): InsightRange[] {
+  const ranges: InsightRange[] = [];
+  const today = new Date(`${todayKey}T12:00:00`);
+  for (let cursor = new Date(`${accountCreatedDate}T12:00:00`); cursor <= today; ) {
+    const start = new Date(cursor);
+    let end: Date;
+    if (period === "week") {
+      end = new Date(start);
+      end.setDate(end.getDate() + 6);
+    } else if (period === "month") {
+      end = new Date(start.getFullYear(), start.getMonth() + 1, 0, 12);
+    } else {
+      end = new Date(start.getFullYear(), 11, 31, 12);
+    }
+    if (end > today) end = new Date(today);
+    const startKey = dateKey(start);
+    const endKey = dateKey(end);
+    const startShort = start.toLocaleDateString("en", { month: "short", day: "numeric" });
+    const endShort = end.toLocaleDateString("en", { month: "short", day: "numeric" });
+    const year = end.toLocaleDateString("en", { year: "numeric" });
+    const label = period === "week"
+      ? `${startShort} - ${endShort}, ${year}`
+      : period === "month"
+        ? `${start.toLocaleDateString("en", { month: "long", year: "numeric" })}${start.getDate() === 1 ? "" : ` (from ${startShort})`}`
+        : `${year}${start.getMonth() === 0 && start.getDate() === 1 ? "" : ` (from ${startShort})`}`;
+    ranges.push({ start: startKey, end: endKey, label });
+    cursor = new Date(end);
+    cursor.setDate(cursor.getDate() + 1);
   }
-  const series = dates.map(date => ({ ...date, count: habits.filter(h => h.done.has(date.key)).length }));
-  const checkins = series.reduce((sum, item) => sum + item.count, 0);
+  return ranges;
+}
+
+export function HabitInsights({ habits, todayKey, accountCreatedDate }: { habits: HabitView[]; todayKey: string; accountCreatedDate: string }) {
+  const [period, setPeriod] = useState<InsightPeriod>("week");
+  const [selectedStart, setSelectedStart] = useState("");
+  const ranges = useMemo(() => insightRanges(period, accountCreatedDate, todayKey), [period, accountCreatedDate, todayKey]);
+  const selectedRange = ranges.find(range => range.start === selectedStart) ?? ranges[ranges.length - 1];
+  const rangeStart = selectedRange?.start ?? accountCreatedDate;
+  const rangeEnd = selectedRange?.end ?? todayKey;
+  const dates: { key: string; label: string; short: string; count: number }[] = [];
+  for (const date = new Date(`${rangeStart}T12:00:00`); date <= new Date(`${rangeEnd}T12:00:00`); date.setDate(date.getDate() + 1)) {
+    const key = dateKey(date);
+    dates.push({ key, label: date.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" }), short: period === "week" ? date.toLocaleDateString("en", { weekday: "short" }) : period === "month" ? String(date.getDate()) : date.toLocaleDateString("en", { month: "short" }), count: habits.filter(habit => habit.done.has(key)).length });
+  }
+  const checkins = dates.reduce((sum, item) => sum + item.count, 0);
   const opportunityCount = habits.reduce((sum, habit) => sum + habit.target, 0) * dates.length / 7;
   const completionRate = opportunityCount ? Math.min(100, Math.round(checkins / opportunityCount * 100)) : 0;
-  const perfectDays = series.filter(item => habits.length > 0 && item.count === habits.length).length;
+  const perfectDays = dates.filter(item => habits.length > 0 && item.count === habits.length).length;
   const longest = habits.reduce((best, habit) => Math.max(best, streakFor(habit.done, todayKey)), 0);
-  const rangeLabel = period === "week" ? "Last 7 days" : end.toLocaleDateString("en", { month: "long", year: "numeric" });
+  const rangeLabel = selectedRange?.label ?? "Account history";
+  const chartSeries = period === "year" ? (() => {
+    const months: typeof dates = [];
+    for (let cursor = new Date(`${rangeStart}T12:00:00`); cursor <= new Date(`${rangeEnd}T12:00:00`); cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1, 12)) {
+      const month = cursor.getMonth();
+      const year = cursor.getFullYear();
+      const bucket = dates.filter(item => { const date = new Date(`${item.key}T12:00:00`); return date.getFullYear() === year && date.getMonth() === month; });
+      months.push({ key: `${year}-${String(month + 1).padStart(2, "0")}`, label: cursor.toLocaleDateString("en", { month: "long", year: "numeric" }), short: cursor.toLocaleDateString("en", { month: "short" }), count: bucket.reduce((sum, item) => sum + item.count, 0) });
+    }
+    return months;
+  })() : dates;
+  const chartMax = period === "year" ? Math.max(1, ...chartSeries.map(item => item.count)) : Math.max(habits.length, 1);
+  const periodTitle = period === "week" ? "Weekly" : period === "month" ? "Monthly" : "Yearly";
+  const choosePeriod = (next: InsightPeriod) => {
+    const nextRanges = insightRanges(next, accountCreatedDate, todayKey);
+    setPeriod(next);
+    setSelectedStart(nextRanges[nextRanges.length - 1]?.start ?? accountCreatedDate);
+  };
 
   return <section className="space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.15em] text-[#c8ff78]">Your progress</p><h2 className="mt-2 text-3xl font-semibold tracking-[-.04em]">Insights</h2><p className="mt-2 text-sm text-[#969990]">A clear look at the effort you’re putting in.</p></div><div className="flex rounded-xl border border-white/[.08] bg-[#202326] p-1">{(["week", "month"] as const).map(item => <button key={item} onClick={() => setPeriod(item)} className={`rounded-lg px-3.5 py-2 text-xs font-medium capitalize transition ${period === item ? "bg-[#b5f45f] text-[#20231a]" : "text-[#a3a49c] hover:text-white"}`}>{item === "week" ? "Weekly" : "Monthly"}</button>)}</div></header>
-    <div className="grid gap-4 sm:grid-cols-3"><MetricCard label={`${period === "week" ? "Weekly" : "Monthly"} completion`} value={`${completionRate}%`} detail={rangeLabel} color="lime"/><MetricCard label="Check-ins completed" value={String(checkins)} detail={`Across ${habits.length} active ${habits.length === 1 ? "habit" : "habits"}`} color="orange"/><MetricCard label="Longest active streak" value={`${longest} days`} detail={`${perfectDays} ${perfectDays === 1 ? "day" : "days"} with every habit done`} color="violet"/></div>
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.15em] text-[#c8ff78]">Your progress</p><h2 className="mt-2 text-3xl font-semibold tracking-[-.04em]">Insights</h2><p className="mt-2 text-sm text-[#969990]">A clear look at the effort you are putting in.</p></div><div className="flex flex-wrap items-center gap-2"><div role="tablist" aria-label="Insight period" className="flex rounded-xl border border-white/[.08] bg-[#202326] p-1">{(["week", "month", "year"] as const).map(item => <button type="button" role="tab" aria-selected={period === item} key={item} onClick={() => choosePeriod(item)} className={`rounded-lg px-3 py-2 text-xs font-medium transition ${period === item ? "bg-[#b5f45f] text-[#20231a]" : "text-[#a3a49c] hover:text-white"}`}>{item === "week" ? "Weekly" : item === "month" ? "Monthly" : "Yearly"}</button>)}</div><label className="sr-only" htmlFor="insight-range">Choose a {period} period</label><select id="insight-range" value={selectedRange?.start ?? ""} onChange={event => setSelectedStart(event.target.value)} className="h-10 max-w-[230px] rounded-xl border border-white/[.09] bg-[#191b1e] px-3 text-xs text-[#e7e6e0] outline-none focus:border-[#b5f45f]">{ranges.map(range => <option key={range.start} value={range.start}>{range.label}</option>)}</select></div></header>
+    <p className="-mt-3 text-[10px] text-[#858880]">The first {period} starts on your account creation date.</p>
+    <div className="grid gap-4 sm:grid-cols-3"><MetricCard label={`${periodTitle} completion`} value={`${completionRate}%`} detail={rangeLabel} color="lime"/><MetricCard label="Check-ins completed" value={String(checkins)} detail={`Across ${habits.length} active ${habits.length === 1 ? "habit" : "habits"}`} color="orange"/><MetricCard label="Longest active streak" value={`${longest} days`} detail={`${perfectDays} ${perfectDays === 1 ? "day" : "days"} with every habit done`} color="violet"/></div>
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(270px,.75fr)]">
-      <div className="rounded-2xl border border-white/[.08] bg-[#202326] p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">{period === "week" ? "Daily check-ins" : "Daily progress this month"}</h3><p className="mt-1 text-[11px] text-[#92958d]">Completed habit check-ins per day · {rangeLabel}</p></div><span className="rounded-full bg-[#30392a] px-2.5 py-1 text-[10px] font-semibold text-[#cbf67f]">{checkins} total</span></div><ProgressBars series={series} max={Math.max(habits.length, 1)} period={period}/></div>
-      <div className="rounded-2xl border border-white/[.08] bg-[#202326] p-5 sm:p-6"><h3 className="text-sm font-semibold">Target completion</h3><p className="mt-1 text-[11px] text-[#92958d]">Check-ins compared with your weekly goals</p><div className="flex min-h-[230px] flex-col items-center justify-center"><Donut percentage={completionRate} label={period === "week" ? "this week" : "this month"}/><p className="mt-4 max-w-[210px] text-center text-xs leading-relaxed text-[#a3a49c]">{completionRate >= 80 ? "You’re building serious momentum. Keep that rhythm going." : completionRate >= 45 ? "You’re showing up consistently. Every check-in counts." : "There’s room to grow. Pick one habit and start a streak today."}</p></div><div className="flex justify-center gap-4 text-[10px] text-[#969990]"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#b5f45f]"/>Completed</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#3b3f43]"/>Remaining</span></div></div>
+      <div className="rounded-2xl border border-white/[.08] bg-[#202326] p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">{period === "year" ? "Monthly check-ins" : "Daily check-ins"}</h3><p className="mt-1 text-[11px] text-[#92958d]">Completed habit check-ins per {period === "year" ? "month" : "day"} {"\u00b7"} {rangeLabel}</p></div><span className="rounded-full bg-[#30392a] px-2.5 py-1 text-[10px] font-semibold text-[#cbf67f]">{checkins} total</span></div><ProgressBars series={chartSeries} max={chartMax} period={period}/></div>
+      <div className="rounded-2xl border border-white/[.08] bg-[#202326] p-5 sm:p-6"><h3 className="text-sm font-semibold">Target completion</h3><p className="mt-1 text-[11px] text-[#92958d]">Check-ins compared with your weekly goals</p><div className="flex min-h-[230px] flex-col items-center justify-center"><Donut percentage={completionRate} label={period === "week" ? "this week" : period === "month" ? "this month" : "this year"}/><p className="mt-4 max-w-[210px] text-center text-xs leading-relaxed text-[#a3a49c]">{completionRate >= 80 ? "You are building serious momentum. Keep that rhythm going." : completionRate >= 45 ? "You are showing up consistently. Every check-in counts." : "There is room to grow. Pick one habit and start a streak today."}</p></div><div className="flex justify-center gap-4 text-[10px] text-[#969990]"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#b5f45f]"/>Completed</span><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-[#3b3f43]"/>Remaining</span></div></div>
     </div>
-    <div className="rounded-2xl border border-white/[.08] bg-[#202326] p-5 sm:p-6"><div className="mb-4 flex items-center justify-between"><div><h3 className="text-sm font-semibold">Habit breakdown</h3><p className="mt-1 text-[11px] text-[#92958d]">Progress toward each habit’s weekly target</p></div></div>{habits.length ? <div className="space-y-4">{habits.map(habit => { const count = series.reduce((sum, item) => sum + Number(habit.done.has(item.key)), 0); const target = Math.max(1, Math.round(habit.target * dates.length / 7)); const pct = Math.min(100, Math.round(count / target * 100)); return <div key={habit.id} className="grid grid-cols-[minmax(120px,1fr)_minmax(80px,2fr)_52px] items-center gap-3"><div className="flex min-w-0 items-center gap-2"><span className="text-base">{habit.emoji}</span><span className="truncate text-xs text-[#d9d8d2]">{habit.name}</span></div><div className="h-2 overflow-hidden rounded-full bg-[#383c40]"><div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${habit.color}, #c8ff5e)` }}/></div><span className="text-right text-[10px] font-semibold text-[#c7f279]">{count}/{target}</span></div>; })}</div> : <p className="py-8 text-center text-sm text-[#92958d]">Add a habit to see its progress here.</p>}</div>
+    <div className="rounded-2xl border border-white/[.08] bg-[#202326] p-5 sm:p-6"><div className="mb-4 flex items-center justify-between"><div><h3 className="text-sm font-semibold">Habit breakdown</h3><p className="mt-1 text-[11px] text-[#92958d]">Progress toward each habit's weekly target for {rangeLabel}</p></div></div>{habits.length ? <div className="space-y-4">{habits.map(habit => { const count = dates.reduce((sum, item) => sum + Number(habit.done.has(item.key)), 0); const target = Math.max(1, Math.round(habit.target * dates.length / 7)); const pct = Math.min(100, Math.round(count / target * 100)); return <div key={habit.id} className="grid grid-cols-[minmax(120px,1fr)_minmax(80px,2fr)_52px] items-center gap-3"><div className="flex min-w-0 items-center gap-2"><span className="text-base">{habit.emoji}</span><span className="truncate text-xs text-[#d9d8d2]">{habit.name}</span></div><div className="h-2 overflow-hidden rounded-full bg-[#383c40]"><div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${habit.color}, #c8ff5e)` }}/></div><span className="text-right text-[10px] font-semibold text-[#c7f279]">{count}/{target}</span></div>; })}</div> : <p className="py-8 text-center text-sm text-[#92958d]">Add a habit to see its progress here.</p>}</div>
   </section>;
 }
 
@@ -138,16 +193,16 @@ function Donut({ percentage, label }: { percentage: number; label: string }) {
   return <div className="relative grid h-40 w-40 place-items-center rounded-full" style={{ background: `conic-gradient(#b5f45f 0 ${percentage}%, #3b3f43 ${percentage}% 100%)`, filter: "drop-shadow(0 0 18px #b5f45f18)" }}><div className="grid h-[112px] w-[112px] place-items-center rounded-full bg-[#202326]"><div className="text-center"><p className="text-3xl font-bold tracking-tight text-[#eff1e9]">{percentage}%</p><p className="mt-1 text-[10px] text-[#969990]">{label}</p></div></div></div>;
 }
 
-function ProgressBars({ series, max, period }: { series: { key: string; label: string; short: string; count: number }[]; max: number; period: "week" | "month" }) {
+function ProgressBars({ series, max, period }: { series: { key: string; label: string; short: string; count: number }[]; max: number; period: InsightPeriod }) {
   const width = 760, height = 260, top = 18, bottom = 44, left = 34, right = 8;
   const chartHeight = height - top - bottom, chartWidth = width - left - right;
   const slot = chartWidth / Math.max(1, series.length);
-  const barWidth = Math.min(period === "week" ? 46 : 15, slot * (period === "week" ? .56 : .7));
-  const labelIndexes = period === "week" ? series.map((_, i) => i) : series.map((_, i) => i).filter(i => i % 5 === 0 || i === series.length - 1);
-  return <div className="mt-5 overflow-x-auto"><svg viewBox={`0 0 ${width} ${height}`} className={`w-full ${period === "month" ? "min-w-[650px]" : "min-w-[420px]"}`} role="img" aria-label={`${period} daily habit completions bar chart`}>
+  const barWidth = Math.min(period === "week" ? 46 : period === "month" ? 15 : 34, slot * (period === "week" ? .56 : period === "month" ? .7 : .62));
+  const labelIndexes = period === "week" || period === "year" ? series.map((_, i) => i) : series.map((_, i) => i).filter(i => i % 5 === 0 || i === series.length - 1);
+  return <div className="mt-5 overflow-x-auto"><svg viewBox={`0 0 ${width} ${height}`} className={`w-full ${period === "week" ? "min-w-[420px]" : "min-w-[650px]"}`} role="img" aria-label={`${period} habit completions bar chart`}>
     <defs><linearGradient id="habit-bar" x1="0" y1="1" x2="0" y2="0"><stop offset="0%" stopColor="#38d996"/><stop offset="100%" stopColor="#c8ff5e"/></linearGradient><filter id="bar-glow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     {[0, .25, .5, .75, 1].map(fraction => { const y = top + chartHeight * fraction; return <g key={fraction}><line x1={left} x2={width - right} y1={y} y2={y} stroke="#ffffff12" strokeDasharray={fraction === 1 ? "0" : "4 6"}/><text x={left - 8} y={y + 4} textAnchor="end" fill="#777b75" fontSize="10">{Math.round(max * (1 - fraction))}</text></g>; })}
-    {series.map((item, i) => { const value = item.count / Math.max(max, 1); const barHeight = Math.max(item.count ? 4 : 0, value * chartHeight); const x = left + i * slot + (slot - barWidth) / 2; const y = top + chartHeight - barHeight; const selected = i === series.length - 1; return <g key={item.key}><title>{item.label}: {item.count} check-ins</title><rect x={x} y={y} width={barWidth} height={barHeight} rx={Math.min(7, barWidth / 2)} fill="url(#habit-bar)" opacity={selected ? 1 : .74} filter={selected && item.count ? "url(#bar-glow)" : undefined}/>{labelIndexes.includes(i) && <text x={left + i * slot + slot / 2} y={height - 13} textAnchor="middle" fill={selected ? "#c8ff78" : "#858880"} fontSize={period === "week" ? 10 : 9}>{item.short}</text>}</g>; })}
+    {series.map((item, i) => { const value = item.count / Math.max(max, 1); const barHeight = Math.max(item.count ? 4 : 0, value * chartHeight); const x = left + i * slot + (slot - barWidth) / 2; const y = top + chartHeight - barHeight; const selected = i === series.length - 1; return <g key={item.key}><title>{item.label}: {item.count} check-ins</title><rect x={x} y={y} width={barWidth} height={barHeight} rx={Math.min(7, barWidth / 2)} fill="url(#habit-bar)" opacity={selected ? 1 : .74} filter={selected && item.count ? "url(#bar-glow)" : undefined}/>{labelIndexes.includes(i) && <text x={left + i * slot + slot / 2} y={height - 13} textAnchor="middle" fill={selected ? "#c8ff78" : "#858880"} fontSize={period === "month" ? 9 : 10}>{item.short}</text>}</g>; })}
   </svg></div>;
 }
 
